@@ -164,6 +164,12 @@ Logs that are not JSON are still supported and visualized correctly.
 ### 5) Deployment and ConfigMap inspection/editing
 
 You can open and edit Deployment and ConfigMap data related to selected pods.
+ConfigMaps are resolved from pod volume and environment references and shown in
+tabs for the selected microservice. Each tab keeps its edits when switching;
+Save ConfigMap saves only the active tab. Missing referenced ConfigMaps are
+shown as unavailable. Deployment selection requires the complete label selector
+to match a selected pod. Both YAML editors provide syntax colors in light and
+dark themes while preserving formatting, validation, and editing.
 
 ![Deployment and ConfigMap editor](assets/screenshots/deployment-and-configmap-editor.png)
 

@@ -451,6 +451,7 @@ class KubernetesService {
         phase: pod.status?.phase ?? 'Unknown',
         podIP: pod.status?.podIP,
         nodeName: pod.spec?.nodeName,
+        configMapNames: models.KubePod.configMapsFromSpec(pod.spec?.toJson()),
         creationTimestamp: pod.metadata?.creationTimestamp,
         labels: pod.metadata?.labels?.cast<String, String>(),
         annotations: pod.metadata?.annotations?.cast<String, String>(),
@@ -540,6 +541,9 @@ class KubernetesService {
         annotations: (metadata['annotations'] as Map?)?.cast<String, String>(),
         selectorLabels:
             (selector['matchLabels'] as Map?)?.cast<String, String>(),
+        selectorExpressions: (selector['matchExpressions'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
         updatedReplicas: status['updatedReplicas'] as int? ?? 0,
       );
     }).toList();

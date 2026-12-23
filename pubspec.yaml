@@ -62,6 +62,7 @@ dependencies:
 
   # Search & Highlighting
   flutter_highlight: ^0.7.0
+  highlight: ^0.7.0
 
   # Async utilities
   async: ^2.13.1

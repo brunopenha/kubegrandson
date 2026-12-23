@@ -23,7 +23,10 @@ void main() {
       kubernetesServiceProvider.overrideWithValue(service),
       podsProvider('default').overrideWith((_) async => [
             KubePod(
-                name: 'api-1', namespace: 'default', labels: {'app': 'api'}),
+                name: 'api-1',
+                namespace: 'default',
+                labels: {'app': 'api'},
+                configMapNames: ['api-config']),
           ]),
       configMapsProvider('default').overrideWith((_) async => [
             KubeConfigMap(

@@ -15,6 +15,7 @@ class KubeDeployment {
   final Map<String, String>? labels;
   final Map<String, String>? annotations;
   final Map<String, String>? selectorLabels;
+  final List<Map<String, dynamic>> selectorExpressions;
   final DeploymentStrategy? strategy;
 
   KubeDeployment({
@@ -29,8 +30,9 @@ class KubeDeployment {
     this.labels,
     this.annotations,
     this.selectorLabels,
+    this.selectorExpressions = const [],
     this.strategy,
-    required updatedReplicas,
+    updatedReplicas,
   });
 
   factory KubeDeployment.fromJson(Map<String, dynamic> json) =>
@@ -59,6 +61,9 @@ class KubeDeployment {
         annotations: (metadata['annotations'] as Map?)?.cast<String, String>(),
         selectorLabels:
             (selector['matchLabels'] as Map?)?.cast<String, String>(),
+        selectorExpressions: (selector['matchExpressions'] as List? ?? const [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList(),
         updatedReplicas: status['updatedReplicas'] as int? ?? 0,
       );
     }).toList();
@@ -69,9 +74,26 @@ class KubeDeployment {
 
   bool matchesPodLabels(Map<String, String>? podLabels) {
     final selector = selectorLabels;
-    if (selector == null || selector.isEmpty) return false;
+    if ((selector == null || selector.isEmpty) && selectorExpressions.isEmpty) {
+      return false;
+    }
     final labels = podLabels ?? const <String, String>{};
-    return selector.entries.every((entry) => labels[entry.key] == entry.value);
+    if (!(selector ?? const <String, String>{})
+        .entries
+        .every((entry) => labels[entry.key] == entry.value)) {
+      return false;
+    }
+    return selectorExpressions.every((expression) {
+      final key = expression['key'];
+      final values = expression['values'] as List? ?? const [];
+      return switch (expression['operator']) {
+        'In' => labels.containsKey(key) && values.contains(labels[key]),
+        'NotIn' => !values.contains(labels[key]),
+        'Exists' => labels.containsKey(key),
+        'DoesNotExist' => !labels.containsKey(key),
+        _ => false,
+      };
+    });
   }
 
   String get statusText => '$readyReplicas/$replicas';

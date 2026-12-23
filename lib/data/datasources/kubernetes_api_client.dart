@@ -196,6 +196,8 @@ class KubernetesApiClient {
           phase: item['status']['phase'] ?? 'Unknown',
           podIP: item['status']['podIP'],
           nodeName: item['spec']['nodeName'],
+          configMapNames: KubePod.configMapsFromSpec(
+              (item['spec'] as Map?)?.cast<String, dynamic>()),
           creationTimestamp:
               DateTime.parse(item['metadata']['creationTimestamp']),
           labels: Map<String, String>.from(item['metadata']['labels'] ?? {}),
@@ -230,6 +232,13 @@ class KubernetesApiClient {
           availableReplicas: item['status']['availableReplicas'],
           readyReplicas: item['status']['readyReplicas'],
           updatedReplicas: item['status']['updatedReplicas'],
+          selectorLabels: (item['spec']['selector']?['matchLabels'] as Map?)
+              ?.cast<String, String>(),
+          selectorExpressions:
+              (item['spec']['selector']?['matchExpressions'] as List? ??
+                      const [])
+                  .map((e) => Map<String, dynamic>.from(e as Map))
+                  .toList(),
           creationTimestamp:
               DateTime.parse(item['metadata']['creationTimestamp']),
           labels: Map<String, String>.from(item['metadata']['labels'] ?? {}),

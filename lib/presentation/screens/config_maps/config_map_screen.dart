@@ -6,7 +6,7 @@ import '../../../core/utils/yaml_formatter.dart';
 
 import '../../../data/models/kubernetes/config_map.dart';
 import '../../../data/models/kubernetes/deployment.dart';
-import '../../../data/models/kubernetes/pod.dart';
+import '../../widgets/yaml_editing_controller.dart';
 import '../../providers/kubernetes_provider.dart';
 
 class ConfigMapScreen extends ConsumerStatefulWidget {
@@ -28,19 +28,45 @@ class ConfigMapScreen extends ConsumerStatefulWidget {
 }
 
 class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
-  final TextEditingController _configMapController = TextEditingController();
-  final TextEditingController _deploymentController = TextEditingController();
+  final _configMapControllers = <String, YamlEditingController>{};
+  final _deploymentController = YamlEditingController();
+  int _deploymentRequest = 0;
   String? _selectedConfigMapName;
   String? _selectedDeploymentName;
   bool _deploymentSpecLoading = false;
-  String? _loadedConfigMapName;
   String? _loadedDeploymentName;
 
   @override
   void dispose() {
-    _configMapController.dispose();
+    for (final controller in _configMapControllers.values) {
+      controller.dispose();
+    }
     _deploymentController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant ConfigMapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.namespace != widget.namespace ||
+        oldWidget.groupName != widget.groupName ||
+        oldWidget.editDeployment != widget.editDeployment ||
+        oldWidget.podNames.join(',') != widget.podNames.join(',')) {
+      _deploymentRequest++;
+      _selectedConfigMapName = null;
+      _selectedDeploymentName = null;
+      _loadedDeploymentName = null;
+      _deploymentSpecLoading = false;
+      _deploymentController.clear();
+      // Controllers may still be attached until the current frame completes.
+      final previous = _configMapControllers.values.toList();
+      _configMapControllers.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final controller in previous) {
+          controller.dispose();
+        }
+      });
+    }
   }
 
   @override
@@ -65,7 +91,9 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
       body: podsAsync.when(
         data: (pods) {
           final relatedPods = pods
-              .where((pod) => widget.podNames.contains(pod.name))
+              .where((pod) =>
+                  pod.namespace == widget.namespace &&
+                  widget.podNames.contains(pod.name))
               .toList()
             ..sort((a, b) => a.name.compareTo(b.name));
 
@@ -73,24 +101,37 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
             data: (configMaps) {
               return deploymentsAsync.when(
                 data: (deployments) {
-                  final relatedConfigMaps = _relatedByLabels(
-                    configMaps,
-                    relatedPods,
-                    (configMap) => configMap.labels,
-                  );
-                  final relatedDeployments = _relatedByLabels(
-                    deployments,
-                    relatedPods,
-                    (deployment) => deployment.selectorLabels,
-                  );
+                  final referencedNames = relatedPods
+                      .expand((pod) => pod.configMapNames)
+                      .toSet()
+                      .toList()
+                    ..sort();
+                  final relatedConfigMaps = configMaps
+                      .where((cm) =>
+                          cm.namespace == widget.namespace &&
+                          referencedNames.contains(cm.name))
+                      .toList();
+                  final relatedDeployments = deployments
+                      .where((deployment) => relatedPods.any((pod) =>
+                          deployment.namespace == pod.namespace &&
+                          deployment.matchesPodLabels(pod.labels)))
+                      .toList()
+                    ..sort((a, b) => a.name.compareTo(b.name));
 
-                  if (relatedConfigMaps.isNotEmpty) {
-                    _selectedConfigMapName ??= relatedConfigMaps.first.name;
+                  if (!referencedNames.contains(_selectedConfigMapName)) {
+                    _selectedConfigMapName =
+                        referencedNames.isEmpty ? null : referencedNames.first;
                   }
-                  if (relatedDeployments.isNotEmpty) {
-                    _selectedDeploymentName ??= relatedDeployments.first.name;
+                  if (!relatedDeployments
+                      .any((d) => d.name == _selectedDeploymentName)) {
+                    _selectedDeploymentName = relatedDeployments.isEmpty
+                        ? null
+                        : relatedDeployments.first.name;
+                    _loadedDeploymentName = null;
+                    _deploymentRequest++;
+                    _deploymentSpecLoading = false;
+                    _deploymentController.clear();
                   }
-
                   final selectedConfigMap = _firstWhereOrNull(
                     relatedConfigMaps,
                     (cm) => cm.name == _selectedConfigMapName,
@@ -100,11 +141,11 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
                     (deployment) => deployment.name == _selectedDeploymentName,
                   );
 
-                  if (selectedConfigMap != null &&
-                      _loadedConfigMapName != selectedConfigMap.name) {
-                    _loadedConfigMapName = selectedConfigMap.name;
-                    _configMapController.text =
-                        formatYaml(selectedConfigMap.data ?? {});
+                  for (final cm in relatedConfigMaps) {
+                    _configMapControllers.putIfAbsent(
+                        cm.name,
+                        () => YamlEditingController(
+                            text: formatYaml(cm.data ?? {})));
                   }
                   if (selectedDeployment != null &&
                       _loadedDeploymentName != selectedDeployment.name &&
@@ -116,7 +157,7 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
                       ? _buildDeploymentEditor(selectedDeployment,
                           relatedDeployments, relatedPods.length)
                       : _buildConfigMapEditor(selectedConfigMap,
-                          relatedConfigMaps, relatedPods.length);
+                          referencedNames, relatedPods.length);
                 },
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Center(child: Text('Error: $error')),
@@ -134,43 +175,43 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
 
   Widget _buildConfigMapEditor(
     KubeConfigMap? selected,
-    List<KubeConfigMap> configMaps,
+    List<String> names,
     int relatedPodCount,
   ) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        children: [
-          DropdownButtonFormField<String>(
-            initialValue: selected?.name,
-            decoration: const InputDecoration(
-              labelText: 'ConfigMap',
-              border: OutlineInputBorder(),
-            ),
-            items: configMaps
-                .map((cm) =>
-                    DropdownMenuItem(value: cm.name, child: Text(cm.name)))
-                .toList(),
-            onChanged: (value) {
-              final next = _firstWhereOrNull(
-                configMaps,
-                (cm) => cm.name == value,
-              );
-              setState(() {
-                _selectedConfigMapName = value;
-                _configMapController.text = formatYaml(next?.data ?? {});
-              });
-            },
+    if (names.isEmpty) {
+      return const Center(
+          child:
+              Text('No ConfigMaps referenced by the selected microservice.'));
+    }
+    return DefaultTabController(
+      key: ValueKey(
+          '${widget.namespace}/${widget.groupName}/${names.join(',')}'),
+      length: names.length,
+      initialIndex: names.indexOf(_selectedConfigMapName!),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(children: [
+          TabBar(
+            isScrollable: true,
+            tabs: names.map((name) => Tab(text: name)).toList(),
+            onTap: (index) => setState(() {
+              _selectedConfigMapName = names[index];
+            }),
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: _YamlEditor(
-              controller: _configMapController,
-              label: 'ConfigMap data as YAML',
-              actions: _buildActions(relatedPodCount, selected, null),
-            ),
+            child: selected == null
+                ? Center(
+                    child: Text(
+                        'ConfigMap ${_selectedConfigMapName!} is unavailable.'))
+                : _YamlEditor(
+                    key: ValueKey(selected.name),
+                    controller: _configMapControllers[selected.name]!,
+                    label: 'ConfigMap data as YAML',
+                    actions: _buildActions(relatedPodCount, selected, null),
+                  ),
           ),
-        ],
+        ]),
       ),
     );
   }
@@ -180,38 +221,46 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
     List<KubeDeployment> deployments,
     int relatedPodCount,
   ) {
+    if (selected == null) {
+      return const Center(
+          child: Text('No Deployment related to the selected microservice.'));
+    }
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: selected?.name,
-            decoration: const InputDecoration(
-              labelText: 'Deployment',
-              border: OutlineInputBorder(),
+          if (deployments.length == 1)
+            Text(selected.name)
+          else
+            DropdownButtonFormField<String>(
+              key: ValueKey(selected.name),
+              initialValue: selected.name,
+              decoration: const InputDecoration(
+                labelText: 'Deployment',
+                border: OutlineInputBorder(),
+              ),
+              items: deployments
+                  .map(
+                    (deployment) => DropdownMenuItem(
+                      value: deployment.name,
+                      child: Text(deployment.name),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                final next = _firstWhereOrNull(
+                  deployments,
+                  (deployment) => deployment.name == value,
+                );
+                setState(() {
+                  _selectedDeploymentName = value;
+                  _deploymentController.clear();
+                });
+                if (next != null) {
+                  _loadDeploymentSpec(next);
+                }
+              },
             ),
-            items: deployments
-                .map(
-                  (deployment) => DropdownMenuItem(
-                    value: deployment.name,
-                    child: Text(deployment.name),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) {
-              final next = _firstWhereOrNull(
-                deployments,
-                (deployment) => deployment.name == value,
-              );
-              setState(() {
-                _selectedDeploymentName = value;
-                _deploymentController.clear();
-              });
-              if (next != null) {
-                _loadDeploymentSpec(next);
-              }
-            },
-          ),
           const SizedBox(height: 16),
           Expanded(
             child: _deploymentSpecLoading
@@ -300,25 +349,6 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
     );
   }
 
-  List<T> _relatedByLabels<T>(
-    List<T> resources,
-    List<KubePod> pods,
-    Map<String, String>? Function(T resource) labelsOf,
-  ) {
-    final podLabels = pods.expand((pod) => (pod.labels ?? {}).entries).toList();
-    if (podLabels.isEmpty) return resources;
-
-    return resources.where((resource) {
-      final labels = labelsOf(resource) ?? const <String, String>{};
-      return podLabels.any((label) => labels[label.key] == label.value);
-    }).toList()
-      ..sort((a, b) {
-        final left = (a as dynamic).name as String;
-        final right = (b as dynamic).name as String;
-        return left.compareTo(right);
-      });
-  }
-
   Object? _parseYaml(String content) {
     return _toPlainYamlValue(loadYaml(content));
   }
@@ -343,6 +373,7 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
   }
 
   Future<void> _loadDeploymentSpec(KubeDeployment deployment) async {
+    final request = ++_deploymentRequest;
     _loadedDeploymentName = deployment.name;
     _deploymentSpecLoading = true;
     try {
@@ -350,13 +381,17 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
             namespace: deployment.namespace,
             name: deployment.name,
           );
-      if (!mounted || _selectedDeploymentName != deployment.name) return;
+      if (!mounted ||
+          request != _deploymentRequest ||
+          _selectedDeploymentName != deployment.name) {
+        return;
+      }
       setState(() {
         _deploymentController.text = formatYaml(spec);
         _deploymentSpecLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _deploymentRequest) return;
       setState(() => _deploymentSpecLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to load Deployment: $error')),
@@ -366,7 +401,7 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
 
   Future<void> _saveConfigMap(KubeConfigMap configMap) async {
     try {
-      final decoded = _parseYaml(_configMapController.text);
+      final decoded = _parseYaml(_configMapControllers[configMap.name]!.text);
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('Expected a YAML object');
       }
@@ -423,7 +458,9 @@ class _ConfigMapScreenState extends ConsumerState<ConfigMapScreen> {
   Future<void> _restartRelatedPods() async {
     final pods = await ref.read(podsProvider(widget.namespace).future);
     final relatedPods = pods
-        .where((pod) => widget.podNames.contains(pod.name))
+        .where((pod) =>
+            pod.namespace == widget.namespace &&
+            widget.podNames.contains(pod.name))
         .toList()
       ..sort((a, b) => a.name.compareTo(b.name));
     if (relatedPods.isEmpty) return;
@@ -483,6 +520,7 @@ class _YamlEditor extends StatelessWidget {
   final Widget actions;
 
   const _YamlEditor({
+    super.key,
     required this.controller,
     required this.label,
     required this.actions,

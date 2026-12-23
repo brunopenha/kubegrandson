@@ -24,10 +24,17 @@ KubeDeployment _$KubeDeploymentFromJson(Map<String, dynamic> json) =>
       annotations: (json['annotations'] as Map<String, dynamic>?)?.map(
         (k, e) => MapEntry(k, e as String),
       ),
+      selectorLabels: (json['selectorLabels'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, e as String),
+      ),
+      selectorExpressions: (json['selectorExpressions'] as List<dynamic>?)
+              ?.map((e) => e as Map<String, dynamic>)
+              .toList() ??
+          const [],
       strategy: json['strategy'] == null
           ? null
           : DeploymentStrategy.fromJson(
-              json['strategy'] as Map<String, dynamic>), updatedReplicas: null,
+              json['strategy'] as Map<String, dynamic>),
     );
 
 Map<String, dynamic> _$KubeDeploymentToJson(KubeDeployment instance) =>
@@ -42,6 +49,8 @@ Map<String, dynamic> _$KubeDeploymentToJson(KubeDeployment instance) =>
       'creationTimestamp': instance.creationTimestamp?.toIso8601String(),
       'labels': instance.labels,
       'annotations': instance.annotations,
+      'selectorLabels': instance.selectorLabels,
+      'selectorExpressions': instance.selectorExpressions,
       'strategy': instance.strategy,
     };
 

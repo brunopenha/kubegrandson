@@ -11,6 +11,10 @@ KubePod _$KubePodFromJson(Map<String, dynamic> json) => KubePod(
       namespace: json['namespace'] as String,
       uid: json['uid'] as String?,
       phase: json['phase'] as String? ?? 'Unknown',
+      configMapNames: (json['configMapNames'] as List<dynamic>?)
+              ?.map((e) => e as String)
+              .toList() ??
+          const [],
       podIP: json['podIP'] as String?,
       nodeName: json['nodeName'] as String?,
       creationTimestamp: json['creationTimestamp'] == null
@@ -40,6 +44,7 @@ Map<String, dynamic> _$KubePodToJson(KubePod instance) => <String, dynamic>{
       'annotations': instance.annotations,
       'containerStatuses': instance.containerStatuses,
       'restartCount': instance.restartCount,
+      'configMapNames': instance.configMapNames,
     };
 
 ContainerStatus _$ContainerStatusFromJson(Map<String, dynamic> json) =>
@@ -47,7 +52,7 @@ ContainerStatus _$ContainerStatusFromJson(Map<String, dynamic> json) =>
       name: json['name'] as String,
       ready: json['ready'] as bool,
       restartCount: (json['restartCount'] as num?)?.toInt() ?? 0,
-      image: json['image'] as String?, state: null,
+      image: json['image'] as String?,
     );
 
 Map<String, dynamic> _$ContainerStatusToJson(ContainerStatus instance) =>

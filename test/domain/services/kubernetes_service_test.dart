@@ -97,6 +97,9 @@ class _FakePodSpec extends Fake implements k8s.V1PodSpec {
   final String? nodeName;
 
   _FakePodSpec({this.nodeName});
+
+  @override
+  Map<String, dynamic> toJson() => {'nodeName': nodeName};
 }
 
 class _FakePod extends Fake implements k8s.V1Pod {
@@ -258,6 +261,80 @@ void main() {
   });
 
   group('KubernetesService.fetchPods', () {
+    test('maps ConfigMap references from the typed Kubernetes pod spec',
+        () async {
+      final core = MockCoreV1Api();
+      final client = MockApiClient();
+      when(() => client.dio).thenReturn(Dio());
+      final spec = k8s.V1PodSpec.fromJson({
+        'containers': [
+          {
+            'name': 'api',
+            'envFrom': [
+              {
+                'configMapRef': {'name': 'environment'}
+              }
+            ],
+            'env': [
+              {
+                'name': 'SETTING',
+                'valueFrom': {
+                  'configMapKeyRef': {'name': 'key-config', 'key': 'setting'}
+                }
+              }
+            ],
+          }
+        ],
+        'initContainers': [
+          {
+            'name': 'init',
+            'envFrom': [
+              {
+                'configMapRef': {'name': 'init-config'}
+              }
+            ],
+          }
+        ],
+        'volumes': [
+          {
+            'name': 'settings',
+            'configMap': {'name': 'volume-config'}
+          },
+          {
+            'name': 'projected',
+            'projected': {
+              'sources': [
+                {
+                  'configMap': {'name': 'projected-config'}
+                }
+              ]
+            }
+          },
+        ],
+      });
+      when(() => core.listNamespacedPod(namespace: 'dev'))
+          .thenAnswer((_) async => Response<k8s.V1PodList>(
+                data: _FakePodList(items: [
+                  _FakePod(
+                    metadata: _FakeObjectMeta(name: 'api-1', namespace: 'dev'),
+                    status: _FakePodStatus(),
+                    spec: spec,
+                  )
+                ]),
+                requestOptions:
+                    RequestOptions(path: '/api/v1/namespaces/dev/pods'),
+              ));
+      final service =
+          KubernetesService(client: client, coreV1ApiFactory: (_) => core);
+      final pods = await service.fetchPods('dev');
+      expect(pods.single.configMapNames, [
+        'environment',
+        'init-config',
+        'key-config',
+        'projected-config',
+        'volume-config'
+      ]);
+    });
     test('namespace=all chama listPodForAllNamespaces e mapeia defaults',
         () async {
       final core = MockCoreV1Api();
