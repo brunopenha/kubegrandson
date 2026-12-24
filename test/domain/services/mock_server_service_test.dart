@@ -6,6 +6,35 @@ import 'package:kubegrandson/data/models/mock_service.dart';
 import 'package:kubegrandson/domain/services/mock_server_service.dart';
 
 void main() {
+  test('dispose waits for the final request log before closing the stream',
+      () async {
+    final reservation =
+        await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final port = reservation.port;
+    await reservation.close();
+    final server = MockServerService();
+    addTearDown(server.dispose);
+    final logs = server.logs.toList();
+    await server.start(MockServiceConfig(
+      id: 'shutdown',
+      name: 'Shutdown',
+      port: port,
+      path: '/expected',
+    ));
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final response =
+        await (await client.get('127.0.0.1', port, '/missing')).close();
+    await response.drain<void>();
+
+    await server.dispose();
+    final recorded = await logs;
+    expect(recorded, hasLength(1));
+    expect(recorded.single.responseStatus, HttpStatus.notFound);
+    expect(recorded.single.uri.path, '/missing');
+    expect(server.runningServiceIds, isEmpty);
+  });
+
   test('returns configured response and records the complete request',
       () async {
     final reservation =

@@ -35,7 +35,7 @@ class MockServerService {
         : await HttpServer.bind(InternetAddress.anyIPv4, config.port);
     final binding = _MockServerBinding(server, config);
     _bindings[config.port] = binding;
-    unawaited(_serve(binding));
+    binding.serving = _serve(binding);
   }
 
   Future<HttpServer> _bindSecure(MockServiceConfig config) async {
@@ -106,13 +106,18 @@ class MockServerService {
     }
     if (emptyPort != null) {
       final binding = _bindings.remove(emptyPort);
-      await binding?.server.close(force: true);
+      if (binding != null) {
+        await binding.server.close(force: true);
+        await binding.serving;
+      }
     }
   }
 
   Future<void> stopAll() async {
     for (final binding in _bindings.values.toList()) {
       await binding.server.close(force: true);
+      // Closing the listener does not await asynchronous request handling.
+      await binding.serving;
     }
     _bindings.clear();
   }
@@ -196,6 +201,7 @@ class _MockServerBinding {
         endpoints = {firstEndpoint.id: firstEndpoint};
 
   final HttpServer server;
+  late final Future<void> serving;
   final bool useHttps;
   final String certificatePath;
   final String privateKeyPath;

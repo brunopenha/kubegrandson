@@ -39,12 +39,12 @@ void main() {
   AppLogger.init();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('quotes remote paths without shell expansion', () async {
+  test('quotes remote paths and builds loopback-only proxy commands', () {
     final path = "/tmp/a'b \$(echo unsafe); config";
-    final result = await Process.run('/bin/sh',
-        ['-c', 'printf %s ${SshConnectionSettings.shellQuote(path)}']);
-    expect(result.exitCode, 0);
-    expect(result.stdout, path);
+    expect(SshConnectionSettings.shellQuote(path),
+        r"'/tmp/a'\''b $(echo unsafe); config'");
+    expect(SshConnectionSettings.shellQuote(''), "''");
+    expect(SshConnectionSettings.shellQuote('/tmp/a b'), "'/tmp/a b'");
     expect(settings.remoteCommand, startsWith('exec kubectl --kubeconfig='));
     expect(settings.remoteCommand, contains('--address=127.0.0.1 --port=0'));
     expect(
@@ -57,6 +57,18 @@ void main() {
             .remoteCommand,
         startsWith('exec k3s kubectl'));
   });
+
+  test('quoted paths round-trip through a POSIX shell without expansion',
+      () async {
+    final path = "/tmp/a'b \$(echo unsafe); config";
+    final result = await Process.run('/bin/sh',
+        ['-c', 'printf %s ${SshConnectionSettings.shellQuote(path)}']);
+    expect(result.exitCode, 0);
+    expect(result.stdout, path);
+  },
+      skip: Platform.isWindows
+          ? 'Requires /bin/sh; quoting and command construction are tested on all platforms.'
+          : false);
 
   test('rejects invalid connection details before opening a socket', () {
     expect(
