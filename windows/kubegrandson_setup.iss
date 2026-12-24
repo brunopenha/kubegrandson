@@ -9,11 +9,11 @@
 ;         iscc windows\kubegrandson_setup.iss
 ;       or open it in the Inno Setup IDE and press Ctrl+F9.
 ;
-;  Output: build\windows\installer\kubegrandson_setup.exe
+;  Output: build\windows\installer\kubegrandson_v0.12.0_amd64_windows.exe
 ; ============================================================
 
 #define MyAppName      "Kubegrandson"
-#define MyAppVersion   "0.11.0"
+#define MyAppVersion   "0.12.0"
 #define MyAppPublisher "Bruno Penha"
 #define MyAppURL       "https://github.com/brunopenha/kubegrandson"
 #define MyAppExeName   "kubegrandson.exe"
@@ -48,7 +48,7 @@ UninstallDisplayName={#MyAppName}
 
 ; Output
 OutputDir=..\build\windows\installer
-; kubegrandson_v0.7.1_amd64_windows.exe
+; Versioned installer filename
 OutputBaseFilename=kubegrandson_v{#MyAppVersion}_amd64_windows
 
 ; Compression

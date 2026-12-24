@@ -404,7 +404,7 @@ class HomeScreen extends ConsumerWidget {
                                     _buildStatusIndicator(group.phase),
                                   ],
                                 ),
-                                title: Text(group.title),
+                                title: PodGroupTitle(group: group),
                                 subtitle: Text(
                                   '${group.pods.length} replica(s) | ${group.statusText} | Restarts: ${group.restartCount}',
                                 ),
@@ -1125,6 +1125,33 @@ class _AwsUnauthorized extends StatelessWidget {
   }
 }
 
+/// The workload label stays prominent while complete pod names can wrap.
+class PodGroupTitle extends StatelessWidget {
+  const PodGroupTitle({super.key, required this.group});
+
+  final PodGroup group;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: group.title),
+          TextSpan(
+            text: '  |  ${group.pods.map((pod) => pod.name).join(', ')}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+      softWrap: true,
+    );
+  }
+}
+
 class PodGroup {
   final String title;
   final String namespace;
@@ -1157,8 +1184,16 @@ List<PodGroup> groupPodsByLabel(List<KubePod> pods) {
   }
 
   final podGroups = groups.entries.map((entry) {
-    final groupPods = [...entry.value]
-      ..sort((a, b) => a.name.compareTo(b.name));
+    final groupPods = [...entry.value]..sort((a, b) {
+        final aCreated = a.creationTimestamp;
+        final bCreated = b.creationTimestamp;
+        if (aCreated == null && bCreated != null) return 1;
+        if (aCreated != null && bCreated == null) return -1;
+        final byCreation = aCreated == null || bCreated == null
+            ? 0
+            : aCreated.compareTo(bCreated);
+        return byCreation != 0 ? byCreation : a.name.compareTo(b.name);
+      });
     final first = groupPods.first;
 
     return PodGroup(

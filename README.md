@@ -289,7 +289,7 @@ sudo apt remove kubegrandson
 
 ### Windows
 
-Run `kubegrandson_setup.exe` to install on Windows 10/11.
+Run `kubegrandson_v0.12.0_amd64_windows.exe` to install on Windows 10/11.
 
 Windows SmartScreen can show a warning for unsigned internal builds:
 
@@ -428,10 +428,10 @@ self-contained `.exe` installer that uses the Kubegrandson icon throughout.
 4. The ready-to-distribute installer is generated at:
 
    ```text
-   build\windows\installer\kubegrandson_setup.exe
+   build\windows\installer\kubegrandson_v0.12.0_amd64_windows.exe
    ```
 
-5. Run `kubegrandson_setup.exe` on any Windows 10/11 machine to install Kubegrandson.
+5. Run `kubegrandson_v0.12.0_amd64_windows.exe` on any Windows 10/11 machine to install Kubegrandson.
 
 > **Note:** No code-signing certificate is required for personal or internal use.
 > Windows SmartScreen may show a warning the first time the unsigned installer is run —
